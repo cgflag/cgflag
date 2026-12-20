@@ -37,6 +37,8 @@
 
 ```mermaid
 flowchart TB
+  classDef key fill:#1F6FEB,stroke:#1F6FEB,color:#FFFFFF
+  classDef keep fill:#DAFBE1,stroke:#1A7F37,color:#04260F
   subgraph S1["Stage 1 · PR 61 · tools/fix_locations/"]
     direction LR
     A["输入<br/>既有定位标注"] --> B["保守修复约束<br/>禁止模型猜测行号"]
@@ -47,13 +49,23 @@ flowchart TB
   subgraph S2["Stage 2 · PR 81 · tools/semantic_rebuild/"]
     direction LR
     F["样本侧<br/>n8n RCE 入口与关键操作语义修正"]
-    G["校验器侧<br/>verify_nodes / run_verify_batch"] --> H{"输入检查"}
-    H -- "路径穿越 / commit 注入" --> I["拦截"]
+    G["校验器侧<br/>verify_nodes / run_verify_batch"] --> H{"输入检查<br/>路径穿越 / commit 注入"}
+    H -- "命中" --> I["拦截"]
     H -- "未命中" --> J["放行 · 执行校验"]
   end
+  class B,H key
+  class E keep
 ```
 
-*图 1 ｜ 两个 PR 相互独立：Stage 1 收紧定位依据，Stage 2 同时修正样本语义与校验器输入。图中目录名对应 PR 内实际路径。*
+*图 1 ｜ 两个 PR 相互独立：Stage 1 收紧定位依据，Stage 2 同时修正样本语义与校验器输入。蓝色为关键设计节点，绿色为复核分流出口，取舍见下表。*
+
+**关键设计与取舍**
+
+| 关键设计 | 为什么重要 | 取舍 |
+| --- | --- | --- |
+| 保守定位约束（#61） | 定位是判分的输入，错误定位会沿评测链向下传播 | 以"结论必须附带依据"约束模型参与度，放弃"模型自由猜测行号"的高召回路径 |
+| 退化片段分流（#61） | 退化片段混入基准会稀释判分，直接丢弃则损失可修复样本 | 拦截后进入 `needs_human.csv` 人工复核，基准质量与样本利用率兼得 |
+| 校验器输入校验（#81） | 校验器直接解析外部样本与 commit 引用，是注入攻击的直接入口 | 路径穿越与非法 commit 注入在入口拦截，放弃"信任上游数据"的简化假设 |
 
 实现：`tools/` 下的 Python 脚本，配套单元测试与回归样例。
 
@@ -70,6 +82,8 @@ flowchart TB
 
 ```mermaid
 flowchart TB
+  classDef key fill:#1F6FEB,stroke:#1F6FEB,color:#FFFFFF
+  classDef deny fill:#CF222E,stroke:#CF222E,color:#FFFFFF
   A["Agent 工具调用"] --> G["guard.go<br/>PermissionPolicy 挂载点"]
   G --> P{"白名单判定<br/>policy.go / rule.go"}
   P -- "未显式允许 / 策略不可用" --> X["默认拒绝 · Fail-Closed"]
@@ -78,9 +92,20 @@ flowchart TB
   S -- "解析通过" --> E["放行 · 工具执行"]
   X --> L["输出侧<br/>redact.go 密钥脱敏 + audit.go 有界异步 JSONL"]
   E --> L
+  class P,S key
+  class X deny
 ```
 
-*图 2 ｜ 判定路径与输出侧。guard / policy / rule / shellsafe / redact / audit 与 PR 内文件一一对应；放行与拒绝均入审计。*
+*图 2 ｜ 判定路径与输出侧。蓝色为关键设计节点，红色为 Fail-Closed 收敛点——三类异常路径全部汇入同一出口。取舍见下表。*
+
+**关键设计与取舍**
+
+| 关键设计 | 为什么重要 | 取舍 |
+| --- | --- | --- |
+| 正交挂载 | 策略逻辑散落在各工具内部会造成判定口径分歧 | 权限判定收敛为链路级中间件 `PermissionPolicy`，业务侧零侵入 |
+| 复用 shellsafe | 命令解析是安全语义的根基，重复实现等于引入第二套语义 | 解析统一收敛至 `internal/shellsafe`，放弃护栏内重写解析器的方案 |
+| Fail-Closed 默认拒绝 | 护栏的价值集中在异常路径：解析失败、策略缺失、未知键 | 异常一律收敛为拒绝，放弃 Fail-Open 的可用性优先取向；该语义由 4 个专项测试固定 |
+| 有界异步审计 | 审计是事后追溯与回归分析的数据源，同步写会拖慢调用路径 | 异步落盘保低延迟、固定缓冲保内存上界、`Dropped` 计数保丢弃可观测，三者并行 |
 
 实现：`tool/` 模块 9 个 Go 源文件（`guard.go`、`policy.go`、`audit.go`、`redact.go` 等），14 个测试文件——含对抗用例 `adversarial_test.go` 与验收语料 `acceptance_corpus_test.go`，附中英文档。
 
@@ -119,6 +144,8 @@ flowchart TB
 
 ```mermaid
 flowchart LR
+  classDef key fill:#1F6FEB,stroke:#1F6FEB,color:#FFFFFF
+  classDef keep fill:#DAFBE1,stroke:#1A7F37,color:#04260F
   subgraph ARCH["运行时调度管线 · CubeMaster（Go）"]
     T["沙箱任务"] --> F["Filter · 硬边界过滤"]
     F --> C["Score · 多策略 Profile"]
@@ -129,20 +156,35 @@ flowchart LR
     V1["schedulerbench<br/>离线仿真"] --> V2["4 台 8v16G nested-KVM<br/>实机压测"] --> V3["结论 VALID_NO_IMPROVEMENT<br/>负结果 · 如实上报"]
   end
   EVAL -. "评估同一套调度逻辑" .-> ARCH
+  class F,V2 key
+  class V3 keep
 ```
 
-*图 3 ｜ 调度改造与验证方法学对照：先离线仿真，后实机压测；结论为负时原样归档。*
+*图 3 ｜ 调度改造与验证方法学对照：先离线仿真，后实机压测；结论为负时原样归档。蓝色为关键设计节点，绿色为负结果出口，取舍见下表。*
+
+**关键设计与取舍**
+
+| 关键设计 | 为什么重要 | 取舍 |
+| --- | --- | --- |
+| Filter-before-Score | 高分节点若违反硬约束，排序结果即失效 | 硬约束在评分前生效，放弃"纯评分排序"的简洁性，换取约束的确定性 |
+| 两段式验证路径 | 离线仿真可重复但偏理想化，实机压测真实但成本高 | `schedulerbench` 离线筛策略，nested-KVM 实机验开销，两段各司其职 |
+| 外部评分故障隔离 | 评分是外部依赖，故障会传染调度主链路 | 超时、熔断、SSRF 校验三层防护，评分服务异常时自动降级，主链路保持可用 |
+| 负结果归档 | 只保留正向结论会让验证体系失去公信力 | `VALID_NO_IMPROVEMENT` 原样归档，压测数据留作后续优化的基线 |
 
 ```mermaid
 flowchart TB
+  classDef key fill:#1F6FEB,stroke:#1F6FEB,color:#FFFFFF
+  classDef deny fill:#CF222E,stroke:#CF222E,color:#FFFFFF
   A["沙箱内工具调用"] --> H{"Host 层 tool-policy"}
   H -- "允许" --> G{"Guest 层 tool-policy"}
   G -- "允许" --> E["沙箱内执行"]
   H -- "拒绝" --> X["拦截"]
   G -- "拒绝" --> X
+  class H,G key
+  class X deny
 ```
 
-*图 4 ｜ Host / Guest 双层 tool-policy：任一层拒绝即拦截。示例模板见 PR 1219 `examples/agent-tool-allowlist-sandbox/`。*
+*图 4 ｜ Host / Guest 双层 tool-policy：两层独立裁决，拒绝统一收敛至拦截出口。示例模板见 PR 1219 `examples/agent-tool-allowlist-sandbox/`。取舍：双层独立裁决换取纵深防御，单层策略仅覆盖一个治理面。*
 
 实现：`CubeMaster` 与 `schedulerbench` 以 Go 实现，系列各 PR 均包含 12–14 个测试文件；#1219 提供完整的 Python 配置模板。
 
