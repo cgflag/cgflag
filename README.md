@@ -1,6 +1,6 @@
 ## cgflag
 
-**北京航空航天大学** · 网络安全硕士在读 · 求职意向：网安 / AI 安全 / AI Infra 方向校招岗位
+**北京航空航天大学** · 网络安全硕士在读 · 求职意向：网安 / AI 安全 / AI Infra 方向实习 / 校招岗位
 
 邮箱：[3438772254@qq.com](mailto:3438772254@qq.com) · 常用技术：Python / Go / Docker / KVM / 安全审计 / AI Coding
 
@@ -49,19 +49,23 @@
 
 ```mermaid
 flowchart TB
-  subgraph P61["PR 61 · 答案不许猜"]
-    A["漏洞定位数据"] --> B["保守修复脚本<br/>禁止猜测行号"]
-    B --> C{"片段退化?"}
-    C -- "否" --> D["更新定位"]
-    C -- "是" --> E["needs_human.csv<br/>转人工复核"]
+  subgraph S1["Stage 1 · PR 61 · tools/fix_locations/"]
+    direction LR
+    A["输入<br/>既有定位标注"] --> B["保守修复约束<br/>禁止模型猜测行号"]
+    B --> C{"退化片段判定"}
+    C -- "通过" --> D["输出<br/>更新定位数据"]
+    C -- "拦截" --> E["输出<br/>needs_human.csv 人工复核"]
   end
-  subgraph P81["PR 81 · 判卷先防糊弄"]
-    F["verify_nodes / run_verify_batch"]
-    F --> G["路径穿越 → 拦截"]
-    F --> H["非法 commit 注入 → 拦截"]
-    S["n8n RCE 样本"] --> T["入口与关键操作<br/>语义标注修正"]
+  subgraph S2["Stage 2 · PR 81 · tools/semantic_rebuild/"]
+    direction LR
+    F["样本侧<br/>n8n RCE 入口与关键操作语义修正"]
+    G["校验器侧<br/>verify_nodes / run_verify_batch"] --> H{"输入检查"}
+    H -- "路径穿越 / commit 注入" --> I["拦截"]
+    H -- "未命中" --> J["放行 · 执行校验"]
   end
 ```
+
+*图 1 ｜ 两个 PR 相互独立：Stage 1 收紧“答案怎么来”，Stage 2 同时修样本语义与校验器输入。图中目录名对应 PR 内实际路径。*
 
 实现：`tools/` 下的 Python 脚本；#61 带 4 个测试文件，#81 含 45 个文件的样本与校验器改动。
 
@@ -77,17 +81,18 @@ flowchart TB
 - **留痕可查** —— 密钥先 Redact 脱敏，再写入有界异步 JSONL 审计：异步写不拖慢调用，缓冲有界不撑爆内存。
 
 ```mermaid
-flowchart LR
-  A["Agent 发起工具调用"] --> B["PermissionPolicy<br/>正交拦截"]
-  B --> C{"显式允许?"}
-  C -- "允许" --> D["internal/shellsafe<br/>统一解析"]
-  C -- "未允许" --> E["默认拒绝<br/>Fail-Closed"]
-  D --> F{"解析成功?"}
-  F -- "失败" --> E
-  F -- "成功" --> G["Redact 密钥脱敏"]
-  G --> H["有界异步 JSONL 审计"]
-  E --> H
+flowchart TB
+  A["Agent 工具调用"] --> G["guard.go<br/>PermissionPolicy 挂载点"]
+  G --> P{"白名单判定<br/>policy.go / rule.go"}
+  P -- "未显式允许 / 策略不可用" --> X["默认拒绝 · Fail-Closed"]
+  P -- "显式允许" --> S["internal/shellsafe<br/>统一命令解析"]
+  S -- "解析失败" --> X
+  S -- "解析通过" --> E["放行 · 工具执行"]
+  X --> L["输出侧<br/>redact.go 密钥脱敏 + audit.go 有界异步 JSONL"]
+  E --> L
 ```
+
+*图 2 ｜ 判定路径与输出侧。guard / policy / rule / shellsafe / redact / audit 与 PR 内文件一一对应；放行与拒绝均入审计。*
 
 实现：`tool/` 模块 9 个 Go 源文件（`guard.go`、`policy.go`、`audit.go`、`redact.go` 等），14 个测试文件——含对抗用例 `adversarial_test.go` 与验收语料 `acceptance_corpus_test.go`，附中英文档。
 
@@ -105,27 +110,30 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  subgraph RT["运行时调度"]
-    A["沙箱任务"] --> B["Filter<br/>硬边界过滤"]
-    B --> C["Score<br/>多策略 Profile 打分"]
-    C --> D["外部 HTTP 评分插件<br/>超时 · 熔断 · SSRF 防护"]
-    D --> E["选定节点"]
+  subgraph ARCH["运行时调度管线 · CubeMaster（Go）"]
+    T["沙箱任务"] --> F["Filter · 硬边界过滤"]
+    F --> C["Score · 多策略 Profile"]
+    C --> E["外部 HTTP 评分插件<br/>超时 / 熔断 / SSRF 防护"]
+    E --> N["节点选定"]
   end
-  subgraph VF["验证链路"]
-    V1["schedulerbench<br/>离线仿真"] --> V2["4 台 8v16G<br/>nested-KVM 实机压测"]
-    V2 --> V3["VALID_NO_IMPROVEMENT<br/>负结果如实上报"]
+  subgraph EVAL["验证方法学 · PR 1666 / 1734 / 1755"]
+    V1["schedulerbench<br/>离线仿真"] --> V2["4 台 8v16G nested-KVM<br/>实机压测"] --> V3["结论 VALID_NO_IMPROVEMENT<br/>负结果 · 如实上报"]
   end
-  VF -. "验证的是同一套调度逻辑" .-> RT
+  EVAL -. "评估同一套调度逻辑" .-> ARCH
 ```
+
+*图 3 ｜ 调度改造与验证方法学对照：先离线仿真，后实机压测；结论为负时原样保留。*
 
 ```mermaid
 flowchart TB
-  A["工具调用请求"] --> B{"Host 层 tool-policy"}
-  B -- "通过" --> C{"Guest 层 tool-policy"}
-  C -- "通过" --> D["沙箱内执行"]
-  B -- "拒绝" --> E["拦截"]
-  C -- "拒绝" --> E
+  A["沙箱内工具调用"] --> H{"Host 层 tool-policy"}
+  H -- "允许" --> G{"Guest 层 tool-policy"}
+  G -- "允许" --> E["沙箱内执行"]
+  H -- "拒绝" --> X["拦截"]
+  G -- "拒绝" --> X
 ```
+
+*图 4 ｜ Host / Guest 双层 tool-policy：任一层拒绝即拦截。示例模板见 PR 1219 `examples/agent-tool-allowlist-sandbox/`。*
 
 实现：`CubeMaster` 与 `schedulerbench` 用 Go 编写，系列各 PR 带 12–14 个测试文件；#1219 为 Python 示例模板，带 `test_tool_allowlist.py`。
 
