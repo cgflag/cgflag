@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="234" viewBox="0 0 800 234" role="img" aria-label="精选工程实践全景：评测层、Agent 框架层、沙箱基础设施层，分别对应 Tencent/VulnGym、trpc-group/trpc-agent-go、TencentCloud/CubeSandbox">
+  <defs>
+    <clipPath id="row1"><rect x="4" y="4" width="792" height="66" rx="10"/></clipPath>
+    <clipPath id="row2"><rect x="4" y="84" width="792" height="66" rx="10"/></clipPath>
+    <clipPath id="row3"><rect x="4" y="164" width="792" height="66" rx="10"/></clipPath>
+  </defs>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="4" y="4" width="792" height="66" rx="10" fill="#161b22" stroke="#30363d"/>
+    <rect x="4" y="4" width="6" height="66" fill="#a371f7" clip-path="url(#row1)"/>
+    <text x="32" y="32" font-size="14" font-weight="600" fill="#e6edf3">评测层</text>
+    <text x="32" y="54" font-size="13" fill="#9198a1">AI 白盒漏洞评测基准校准与校验器加固</text>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" text-anchor="end">
+      <text x="768" y="32" font-size="13" fill="#e6edf3">Tencent/VulnGym</text>
+      <text x="768" y="54" font-size="12" fill="#9198a1">PR #61 #81</text>
+    </g>
+
+    <rect x="4" y="84" width="792" height="66" rx="10" fill="#161b22" stroke="#30363d"/>
+    <rect x="4" y="84" width="6" height="66" fill="#58a6ff" clip-path="url(#row2)"/>
+    <text x="32" y="112" font-size="14" font-weight="600" fill="#e6edf3">Agent 框架层</text>
+    <text x="32" y="134" font-size="13" fill="#9198a1">工具调用 Fail-Closed 安全护栏</text>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" text-anchor="end">
+      <text x="768" y="112" font-size="13" fill="#e6edf3">trpc-group/trpc-agent-go</text>
+      <text x="768" y="134" font-size="12" fill="#9198a1">PR #2396</text>
+    </g>
+
+    <rect x="4" y="164" width="792" height="66" rx="10" fill="#161b22" stroke="#30363d"/>
+    <rect x="4" y="164" width="6" height="66" fill="#3fb950" clip-path="url(#row3)"/>
+    <text x="32" y="192" font-size="14" font-weight="600" fill="#e6edf3">沙箱基础设施层</text>
+    <text x="32" y="214" font-size="13" fill="#9198a1">调度容错与双层权限控制</text>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" text-anchor="end">
+      <text x="768" y="192" font-size="13" fill="#e6edf3">TencentCloud/CubeSandbox</text>
+      <text x="768" y="214" font-size="12" fill="#9198a1">PR #1666 #1734 #1755 #1219</text>
+    </g>
+  </g>
+</svg>
