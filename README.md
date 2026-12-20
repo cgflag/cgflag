@@ -2,23 +2,27 @@
 
 **北京航空航天大学** · 网络安全硕士在读 · 求职意向：网安 / AI 安全 / AI Infra 方向校招岗位
 
-邮箱：[3438772254@qq.com](mailto:3438772254@qq.com)
+邮箱：[3438772254@qq.com](mailto:3438772254@qq.com) · 常用技术：Python / Go / Docker / KVM / 安全审计 / AI Coding
 
-关注 AI Agent 安全工程与沙箱基础设施。向 Tencent、TencentCloud、trpc-group 的 3 个开源仓库提交过 7 个 Pull Request，另有 4 个个人项目。本页每一项都附了可点开核对的依据，PR 状态按 GitHub 实际情况标注。
+关注 **AI Agent 安全工程** 与 **沙箱基础设施**。向上游开源项目提 PR 之前，我先问自己三个问题：
+
+- **可信** —— 评测的结论能信吗？（项目一）
+- **可控** —— Agent 会乱用工具吗？（项目二）
+- **可靠** —— 沙箱集群出事怎么办？（项目三）
+
+7 个 PR、3 个上游仓库、4 个个人项目，每一项都附了可点开核对的链接。
 
 ![上游开源仓库][stat-repo] ![Pull Request][stat-pr] ![个人项目][stat-own] ![带测试文件的 PR][stat-test]
 
-### 技能与证据
+<details>
+<summary>几个术语的人话版</summary>
 
-- **Python** — VulnGym [#61](https://github.com/Tencent/VulnGym/pull/61) / [#81](https://github.com/Tencent/VulnGym/pull/81) 的定位修复、语义重建与校验脚本；CubeSandbox [#1219](https://github.com/TencentCloud/CubeSandbox/pull/1219) 权限模板示例；[VeriAgent-Lab](https://github.com/cgflag/VeriAgent-Lab) 等个人项目
-- **Go** — trpc-agent-go [#2396](https://github.com/trpc-group/trpc-agent-go/pull/2396) 的 `tool/` 模块；CubeSandbox 调度系列的 `CubeMaster` 与 `schedulerbench`
-- **安全加固** — 防路径穿越与非法 commit 注入（[#81](https://github.com/Tencent/VulnGym/pull/81)）、shell 命令解析（[#2396](https://github.com/trpc-group/trpc-agent-go/pull/2396)）、SSRF 防护（[#1755](https://github.com/TencentCloud/CubeSandbox/pull/1755) 系列）、双层 `tool-policy`（[#1219](https://github.com/TencentCloud/CubeSandbox/pull/1219)）
-- **虚拟化** — 4 台 8v16G nested-KVM 实机压测（[#1755](https://github.com/TencentCloud/CubeSandbox/pull/1755) 系列）
-- **测试** — 7 个 PR 中 6 个带测试文件，含对抗用例与验收语料
+- **Fail-Closed**：拿不准的时候，关门。白名单上没有的一律拒绝，连"名单读不出来"也按拒绝处理。
+- **Filter-before-Score**：先按硬条件淘汰出局，再给剩下的打分，杜绝"高分的坏节点"。
+- **Redact**：密钥、令牌这类敏感值先打码，再进日志。
+- **nested-KVM**：虚拟机里再开虚拟机的两层虚拟化，用来实机压测沙箱集群。
 
-常用技术：Python · Go · Docker · KVM · 安全审计 · AI Coding
-
-### 开源贡献
+</details>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./overview-dark.svg">
@@ -32,40 +36,98 @@
 >
 > 以上标注均以链接的实际状态为准。
 
-#### 一、AI 白盒漏洞评测基准校准与校验器加固
+### 项目一 · AI 白盒漏洞评测基准校准与校验器加固
 
 [`Tencent/VulnGym`](https://github.com/Tencent/VulnGym) · PR [#61](https://github.com/Tencent/VulnGym/pull/61) · [#81](https://github.com/Tencent/VulnGym/pull/81) · ![Open / 审阅中][status-open]
 
-- **目标**：让基准的定位结论不依赖模型猜测，让校验器经得起恶意输入。
-- **#61 保守式漏洞定位修复**：禁止大模型猜测行号；拦截退化片段，并分离至人工复核集 `needs_human.csv`。
-- **#81 样本语义修正与校验器加固**：修正 n8n RCE 样本的入口与关键操作语义标注；加固 `verify_nodes` / `run_verify_batch`，防路径穿越与非法 commit 注入。
-- **实现**：`tools/` 下的 Python 脚本，#61 带 4 个测试文件。
+> 评测基准像一场考试：**标准答案要是猜出来的、判卷程序要是能被糊弄，模型分数再高也不算数。**
 
-#### 二、Agent 工具调用 Fail-Closed 安全护栏
+我在这个基准上修的是两处：
+
+- **#61 · 修"出答案"的方式** —— 禁止大模型猜测行号，定位只认有依据的；拦下退化片段，分离进人工复核集 `needs_human.csv`。**宁可少改，不可改错。**
+- **#81 · 修"判卷程序"的防御** —— 先把题出对：修正 n8n RCE 样本的入口与关键操作语义标注；再把判卷守住：加固 `verify_nodes` / `run_verify_batch`，路径穿越与非法 commit 注入一律拦截。
+
+```mermaid
+flowchart TB
+  subgraph P61["PR 61 · 答案不许猜"]
+    A["漏洞定位数据"] --> B["保守修复脚本<br/>禁止猜测行号"]
+    B --> C{"片段退化?"}
+    C -- "否" --> D["更新定位"]
+    C -- "是" --> E["needs_human.csv<br/>转人工复核"]
+  end
+  subgraph P81["PR 81 · 判卷先防糊弄"]
+    F["verify_nodes / run_verify_batch"]
+    F --> G["路径穿越 → 拦截"]
+    F --> H["非法 commit 注入 → 拦截"]
+    S["n8n RCE 样本"] --> T["入口与关键操作<br/>语义标注修正"]
+  end
+```
+
+实现：`tools/` 下的 Python 脚本；#61 带 4 个测试文件，#81 含 45 个文件的样本与校验器改动。
+
+### 项目二 · Agent 工具调用 Fail-Closed 安全护栏
 
 [`trpc-group/trpc-agent-go`](https://github.com/trpc-group/trpc-agent-go) · PR [#2396](https://github.com/trpc-group/trpc-agent-go/pull/2396) · ![独立方案设计与原型验证][status-proto]
 
-- **目标**：在框架层给工具调用加一道默认拒绝的权限边界。
-- **正交拦截**：以 `PermissionPolicy` 挂载到工具调用链路，与业务逻辑解耦。
-- **统一解析**：复用 `internal/shellsafe`，避免重复实现带来的命令解析差异。
-- **默认拒绝**：严格 Fail-Closed 策略，未显式允许的调用默认拒绝。
-- **脱敏与审计**：Redact 密钥脱敏；有界异步 JSONL 审计，异步写入、缓冲有界。
-- **实现**：`tool/` 模块 9 个 Go 源文件（`guard.go`、`policy.go`、`audit.go`、`redact.go` 等），14 个测试文件（含 `adversarial_test.go`、`acceptance_corpus_test.go`），附中英文档。
+> Agent 调用工具像新员工用权限：**白名单上没有的一律不放行**——这就是 Fail-Closed。
 
-#### 三、AI 沙箱集群调度容错与双层权限控制
+- **正交挂载** —— `PermissionPolicy` 作为独立关卡挂在工具调用链路上：业务代码不用知道它的存在，规矩却处处生效。
+- **统一解析** —— 复用 `internal/shellsafe`：一处解析，处处同义，不给绕行留缝隙。
+- **默认拒绝** —— 未显式允许的调用一律拒绝；出问题时选择关门，而不是放行。
+- **留痕可查** —— 密钥先 Redact 脱敏，再写入有界异步 JSONL 审计：异步写不拖慢调用，缓冲有界不撑爆内存。
+
+```mermaid
+flowchart LR
+  A["Agent 发起工具调用"] --> B["PermissionPolicy<br/>正交拦截"]
+  B --> C{"显式允许?"}
+  C -- "允许" --> D["internal/shellsafe<br/>统一解析"]
+  C -- "未允许" --> E["默认拒绝<br/>Fail-Closed"]
+  D --> F{"解析成功?"}
+  F -- "失败" --> E
+  F -- "成功" --> G["Redact 密钥脱敏"]
+  G --> H["有界异步 JSONL 审计"]
+  E --> H
+```
+
+实现：`tool/` 模块 9 个 Go 源文件（`guard.go`、`policy.go`、`audit.go`、`redact.go` 等），14 个测试文件——含对抗用例 `adversarial_test.go` 与验收语料 `acceptance_corpus_test.go`，附中英文档。
+
+### 项目三 · AI 沙箱集群调度容错与双层权限控制
 
 [`TencentCloud/CubeSandbox`](https://github.com/TencentCloud/CubeSandbox) · PR [#1666](https://github.com/TencentCloud/CubeSandbox/pull/1666) · [#1734](https://github.com/TencentCloud/CubeSandbox/pull/1734) · [#1755](https://github.com/TencentCloud/CubeSandbox/pull/1755) · [#1219](https://github.com/TencentCloud/CubeSandbox/pull/1219) · ![独立方案设计与实机验证][status-machine] ![独立方案设计][status-design]
 
-- **目标**：让沙箱集群的调度在异常下可容错，并把工具权限收口到 Host 与 Guest 两层。
-- **调度容错系列**（#1666 / #1734 / #1755）
-  - CubeMaster 多策略调度 Profile
-  - `schedulerbench` 离线仿真
-  - Filter-before-Score 硬边界：先按硬性条件过滤，再对候选节点打分
-  - 外部 HTTP 评分插件：带超时、熔断与 SSRF 防护
-- **双层权限控制模板**（#1219）
-  - Host + Guest 双层 `tool-policy` 权限控制
-- **实现**：`CubeMaster` 与 `schedulerbench` 用 Go 编写，系列各 PR 带 12–14 个测试文件；#1219 为 Python 示例，带 `test_tool_allowlist.py`。
-- **验证与结论**：在 4 台 8v16G nested-KVM 实机上压测，结果为 `VALID_NO_IMPROVEMENT`，按原样提交负结果报告。
+> 集群调度像分诊：**先按硬条件出局，再谈择优**；沙箱里的工具权限是两道门——Host 与 Guest，**哪道说"不"都不通过**。
+
+- **Filter-before-Score** —— 硬边界先行：不合格的节点直接出局，再对剩下的候选打分。
+- **先仿真，后实机** —— CubeMaster 多策略调度 Profile 配 `schedulerbench` 离线仿真，先在离线环境验证，再上真实集群。
+- **外部意见只当参考** —— 外部 HTTP 评分插件带超时、熔断、SSRF 防护：等太久就掐断，连挂就停用，地址必须过检查。
+- **双层权限**（#1219）—— Host + Guest 两层 `tool-policy` 权限控制模板，门内还有门。
+- **负结果也照写** —— 4 台 8v16G nested-KVM 实机压测未观察到改进，结论 `VALID_NO_IMPROVEMENT` 按原样写入报告。**实验是为了知道什么有效，不是为了证明我对。**
+
+```mermaid
+flowchart LR
+  subgraph RT["运行时调度"]
+    A["沙箱任务"] --> B["Filter<br/>硬边界过滤"]
+    B --> C["Score<br/>多策略 Profile 打分"]
+    C --> D["外部 HTTP 评分插件<br/>超时 · 熔断 · SSRF 防护"]
+    D --> E["选定节点"]
+  end
+  subgraph VF["验证链路"]
+    V1["schedulerbench<br/>离线仿真"] --> V2["4 台 8v16G<br/>nested-KVM 实机压测"]
+    V2 --> V3["VALID_NO_IMPROVEMENT<br/>负结果如实上报"]
+  end
+  VF -. "验证的是同一套调度逻辑" .-> RT
+```
+
+```mermaid
+flowchart TB
+  A["工具调用请求"] --> B{"Host 层 tool-policy"}
+  B -- "通过" --> C{"Guest 层 tool-policy"}
+  C -- "通过" --> D["沙箱内执行"]
+  B -- "拒绝" --> E["拦截"]
+  C -- "拒绝" --> E
+```
+
+实现：`CubeMaster` 与 `schedulerbench` 用 Go 编写，系列各 PR 带 12–14 个测试文件；#1219 为 Python 示例模板，带 `test_tool_allowlist.py`。
 
 ### 个人项目
 
@@ -78,15 +140,23 @@
 - **[rescue-prime-circom](https://github.com/cgflag/rescue-prime-circom-implemetation)** `Circom` — 信息安全竞赛项目：用 Circom 实现 Rescue-Prime 零知识友好哈希，含可复用电路模板、JS 参考实现与固定测试向量；实验性项目，未经审计。
 - **[WPS-LaTeX2Equation-tool](https://github.com/cgflag/WPS-LaTex2Equation-tool)** `Python` — 工具：把 docx 里的 LaTeX 批量转成 WPS / Word 原生可编辑公式，直接改写 `document.xml`，不启动 Word、不调 COM。
 
+### 技能与证据
+
+- **Python** — VulnGym [#61](https://github.com/Tencent/VulnGym/pull/61) / [#81](https://github.com/Tencent/VulnGym/pull/81) 的定位修复、语义重建与校验脚本；CubeSandbox [#1219](https://github.com/TencentCloud/CubeSandbox/pull/1219) 权限模板示例；[VeriAgent-Lab](https://github.com/cgflag/VeriAgent-Lab) 等个人项目
+- **Go** — trpc-agent-go [#2396](https://github.com/trpc-group/trpc-agent-go/pull/2396) 的 `tool/` 模块；CubeSandbox 调度系列的 `CubeMaster` 与 `schedulerbench`
+- **安全加固** — 防路径穿越与非法 commit 注入（[#81](https://github.com/Tencent/VulnGym/pull/81)）、shell 命令解析（[#2396](https://github.com/trpc-group/trpc-agent-go/pull/2396)）、SSRF 防护（[#1755](https://github.com/TencentCloud/CubeSandbox/pull/1755) 系列）、双层 `tool-policy`（[#1219](https://github.com/TencentCloud/CubeSandbox/pull/1219)）
+- **虚拟化** — 4 台 8v16G nested-KVM 实机压测（[#1755](https://github.com/TencentCloud/CubeSandbox/pull/1755) 系列）
+- **测试** — 7 个 PR 中 6 个带测试文件，含对抗用例与验收语料
+
 ### Pull Request 索引
 
-| 仓库 | PR | 内容摘要 | 实现 | 状态 |
-| --- | --- | --- | --- | --- |
-| VulnGym | [#61](https://github.com/Tencent/VulnGym/pull/61) | 保守式漏洞定位修复：禁止猜测行号、拦截退化片段、分离人工复核集 `needs_human.csv` | Python，4 个测试文件 | ![Open / 审阅中][status-open] |
-| VulnGym | [#81](https://github.com/Tencent/VulnGym/pull/81) | 修正 n8n RCE 样本入口与关键操作语义标注；加固 `verify_nodes` / `run_verify_batch`（路径穿越、非法 commit 注入） | Python | ![Open / 审阅中][status-open] |
-| trpc-agent-go | [#2396](https://github.com/trpc-group/trpc-agent-go/pull/2396) | `PermissionPolicy` 正交拦截、复用 `internal/shellsafe`、Fail-Closed 默认拒绝、Redact 密钥脱敏、有界异步 JSONL 审计 | Go，14 个测试文件，中英文档 | ![独立方案设计与原型验证][status-proto] |
-| CubeSandbox | [#1666](https://github.com/TencentCloud/CubeSandbox/pull/1666) / [#1734](https://github.com/TencentCloud/CubeSandbox/pull/1734) / [#1755](https://github.com/TencentCloud/CubeSandbox/pull/1755) | 多策略调度 Profile、`schedulerbench` 离线仿真、Filter-before-Score 硬边界、外部 HTTP 评分插件（超时 / 熔断 / SSRF 防护）、nested-KVM 实机压测与 `VALID_NO_IMPROVEMENT` 负结果报告 | Go，各 12–14 个测试文件 | ![独立方案设计与实机验证][status-machine] |
-| CubeSandbox | [#1219](https://github.com/TencentCloud/CubeSandbox/pull/1219) | Host + Guest 双层 `tool-policy` 权限控制模板 | Python，1 个测试文件 | ![独立方案设计][status-design] |
+| 仓库 | PR | 主题 | 状态 |
+| --- | --- | --- | --- |
+| VulnGym | [#61](https://github.com/Tencent/VulnGym/pull/61) | 保守式定位修复 · 禁止猜行号 · `needs_human.csv` | ![Open / 审阅中][status-open] |
+| VulnGym | [#81](https://github.com/Tencent/VulnGym/pull/81) | n8n 样本语义修正 · 校验器加固（路径穿越 / commit 注入） | ![Open / 审阅中][status-open] |
+| trpc-agent-go | [#2396](https://github.com/trpc-group/trpc-agent-go/pull/2396) | Fail-Closed 护栏 · shellsafe 统一解析 · Redact · 有界审计 | ![独立方案设计与原型验证][status-proto] |
+| CubeSandbox | [#1666](https://github.com/TencentCloud/CubeSandbox/pull/1666) / [#1734](https://github.com/TencentCloud/CubeSandbox/pull/1734) / [#1755](https://github.com/TencentCloud/CubeSandbox/pull/1755) | 调度 Profile · schedulerbench · Filter-before-Score · HTTP 评分插件 · 实机压测负结果 | ![独立方案设计与实机验证][status-machine] |
+| CubeSandbox | [#1219](https://github.com/TencentCloud/CubeSandbox/pull/1219) | Host + Guest 双层 `tool-policy` 模板 | ![独立方案设计][status-design] |
 
 <!-- 徽章定义：状态变化时只需改这里 -->
 
