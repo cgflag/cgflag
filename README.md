@@ -26,6 +26,33 @@
 >
 > 以上标注均以链接的实际状态为准。
 
+### 设计思维导图
+
+自顶向下的设计分解：一条主线、三个层次、十一个关键设计、三条方法。读法自根向叶——先看层次，再看该层的关键设计，最后汇聚到方法主线。
+
+```mermaid
+mindmap
+  root((为 Agent 的判定与执行<br/>建立可信边界))
+    可信 · 评测层
+      保守定位与人工复核分流
+      校验器输入加固
+    可控 · 框架层
+      正交挂载 PermissionPolicy
+      统一解析 internal/shellsafe
+      Fail-Closed 默认拒绝
+      有界异步审计
+    可靠 · 基础设施层
+      Filter-before-Score
+      两段式验证
+      外部评分故障隔离
+      双层 tool-policy
+      负结果归档
+    方法主线
+      判定依据可核验
+      权限默认收敛
+      结论如实归档
+```
+
 ### 项目一 · AI 白盒漏洞评测基准校准与校验器加固
 
 [`Tencent/VulnGym`](https://github.com/Tencent/VulnGym) · PR [#61](https://github.com/Tencent/VulnGym/pull/61) · [#81](https://github.com/Tencent/VulnGym/pull/81) · ![Open / 审阅中][status-open]
@@ -107,6 +134,36 @@ flowchart TB
 | Fail-Closed 默认拒绝 | 误拒与误放行代价不对称：前者损耗一次重试，后者意味着沙箱内任意命令执行 | 选择 Fail-Closed 而非 Fail-Open；误拒率经外置策略与双策略文档（`DUAL_POLICY.md`）调节，安全与可用由运营参数平衡，异常语义由 4 个专项测试固定 |
 | 有界异步审计 | 审计写入位于调用热路径：同步写叠加 IO 延迟，无界队列在突发流量下积压为内存风险 | 异步落盘保延迟、固定缓冲保内存上界、`Dropped` 计数保可观测——让丢弃可测量，可信度高于"绝不丢弃"的假设 |
 
+**决策思维链**（现实考量 → 设计响应 → 保证与补偿）
+
+```mermaid
+flowchart TB
+  classDef cons fill:#FFF8C5,stroke:#9A6700,color:#1F2328
+  classDef resp fill:#1F6FEB,stroke:#1F6FEB,color:#FFFFFF
+  classDef guar fill:#DAFBE1,stroke:#1A7F37,color:#04260F
+  subgraph L1["覆盖成本"]
+    direction LR
+    A0["现实考量<br/>工具数量持续增长<br/>逐工具检查成本线性上升"] --> R0["设计响应<br/>PermissionPolicy<br/>链路级中间件挂载"] --> G0["保证<br/>单点可审计<br/>业务侧零侵入"]
+  end
+  subgraph L2["代价不对称"]
+    direction LR
+    A1["现实考量<br/>误拒 = 一次重试<br/>误放行 = 任意命令执行"] --> R1["设计响应<br/>Fail-Closed 默认拒绝"] --> G1["保证<br/>误拒率经双策略调节<br/>语义由 4 个测试固定"]
+  end
+  subgraph L3["解析单点"]
+    direction LR
+    A2["现实考量<br/>解析语义微妙<br/>双解析器并存即双重攻击面"] --> R2["设计响应<br/>统一收敛 internal/shellsafe"] --> G2["保证<br/>判定语义全局一致"]
+  end
+  subgraph L4["热路径约束"]
+    direction LR
+    A3["现实考量<br/>同步审计叠加 IO 延迟<br/>无界队列积压为内存风险"] --> R3["设计响应<br/>有界异步 JSONL 审计"] --> G3["保证<br/>Dropped 计数<br/>让丢弃可测量"]
+  end
+  class A0,A1,A2,A3 cons
+  class R0,R1,R2,R3 resp
+  class G0,G1,G2,G3 guar
+```
+
+*图 5 ｜ 项目二决策思维链：琥珀色为现实考量，蓝色为设计响应，绿色为保证与补偿。与图 2 对照阅读——图 2 是运行时判定路径，图 5 是设计推理路径。*
+
 实现：`tool/` 模块 9 个 Go 源文件（`guard.go`、`policy.go`、`audit.go`、`redact.go` 等），14 个测试文件——含对抗用例 `adversarial_test.go` 与验收语料 `acceptance_corpus_test.go`，附中英文档。
 
 <details>
@@ -186,6 +243,40 @@ flowchart TB
 ```
 
 *图 4 ｜ Host / Guest 双层 tool-policy：两层独立裁决，拒绝统一收敛至拦截出口。示例模板见 PR 1219 `examples/agent-tool-allowlist-sandbox/`。取舍：Host 与 Guest 分属两个信任域，双层裁决的复杂度换取两域权限各自收口。*
+
+**决策思维链**（现实考量 → 设计响应 → 保证与补偿）
+
+```mermaid
+flowchart TB
+  classDef cons fill:#FFF8C5,stroke:#9A6700,color:#1F2328
+  classDef resp fill:#1F6FEB,stroke:#1F6FEB,color:#FFFFFF
+  classDef guar fill:#DAFBE1,stroke:#1A7F37,color:#04260F
+  subgraph L1["职责分离"]
+    direction LR
+    A1["现实考量<br/>可行性与优劣混在评分函数内<br/>硬约束随调参漂移"] --> R1["设计响应<br/>Filter-before-Score<br/>两阶段解耦"] --> G1["保证<br/>可行域确定<br/>评分独立演进"]
+  end
+  subgraph L2["验证分工"]
+    direction LR
+    A2["现实考量<br/>仿真与实机存在环境差距<br/>实机昂贵且难以复现"] --> R2["设计响应<br/>schedulerbench + nested-KVM<br/>两段式验证"] --> G2["保证<br/>仿真负责广度<br/>实机负责深度"]
+  end
+  subgraph L3["故障边界"]
+    direction LR
+    A3["现实考量<br/>外部依赖必然故障<br/>配置面同样存在 SSRF 暴露"] --> R3["设计响应<br/>超时 / 熔断 / SSRF 校验"] --> G3["保证<br/>故障限制在评分插件内<br/>主链路保持可用"]
+  end
+  subgraph L4["信任域"]
+    direction LR
+    A4["现实考量<br/>Host 与 Guest 分属两个信任域<br/>单层策略互相覆盖"] --> R4["设计响应<br/>双层 tool-policy<br/>独立裁决"] --> G4["保证<br/>两域权限各自收口<br/>模板化交付"]
+  end
+  subgraph L5["归档纪律"]
+    direction LR
+    A5["现实考量<br/>负结果常被静默丢弃<br/>验证体系随之失去公信力"] --> R5["设计响应<br/>VALID_NO_IMPROVEMENT<br/>负结果归档"] --> G5["保证<br/>社区省去重复试错<br/>后续优化保留基线"]
+  end
+  class A1,A2,A3,A4,A5 cons
+  class R1,R2,R3,R4,R5 resp
+  class G1,G2,G3,G4,G5 guar
+```
+
+*图 6 ｜ 项目三决策思维链：五条推理路径与图 3 的运行时管线一一对应——调度管线里每个环节，都由一条现实考量驱动。*
 
 实现：`CubeMaster` 与 `schedulerbench` 以 Go 实现，系列各 PR 均包含 12–14 个测试文件；#1219 提供完整的 Python 配置模板。
 
